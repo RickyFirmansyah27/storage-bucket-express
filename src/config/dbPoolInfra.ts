@@ -12,7 +12,9 @@ if (!process.env.DATABASE_URL) {
 }
 const DBPool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: false,
+  ssl: process.env.DATABASE_URL.includes('supabase')
+    ? { rejectUnauthorized: false }
+    : false,
   max: 5,
 });
 

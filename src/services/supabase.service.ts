@@ -9,7 +9,6 @@ import {
   getFolderByFirstName,
   createFolderIfNotExists
 } from "../helper/folder-utils";
-import { commandWithParams } from "../config/dbPoolInfra";
 
 export class SupabaseService {
   private supabase;
@@ -27,22 +26,6 @@ export class SupabaseService {
   async getFiles(firstName: string) {
     try {
       Logger.info(`getFiles called with firstName: ${firstName}`);
-
-      // Database health check
-      try {
-        Logger.info('Performing database health check...');
-        const healthCheck = await commandWithParams('SELECT 1 as health_check', []);
-        if (healthCheck && healthCheck.length > 0) {
-          Logger.info('Database health check passed');
-        }
-      } catch (dbError: any) {
-        Logger.error('Database health check failed:', dbError);
-        return {
-          success: false,
-          message: 'Database connection failed',
-          error: dbError
-        };
-      }
 
       const folder = getFolderByFirstName(firstName);
 
@@ -89,34 +72,35 @@ export class SupabaseService {
         }
         
         return {
-          success: false,
+          success: true,
+          data: { files: [], firstName },
           message: "No files found"
         };
       }
 
       const filteredFiles = files.filter(
-        (file) => file.name !== ".emptyFolderPlaceholder" && file.name !== "public"
+        (file) =>
+          file.id !== null &&
+          file.name !== ".emptyFolderPlaceholder" &&
+          file.name !== "public"
       );
 
-      const fileDetails = await Promise.all(
-        filteredFiles.map(async (file) => {
-          const { data: publicUrlData } = this.supabase.storage
-            .from(this.bucketName)
-            .getPublicUrl(`${folder ? folder + "/" : ""}${file.name}`);
+      const fileDetails = filteredFiles.map((file) => {
+        const filePath = `${folder ? folder + "/" : ""}${file.name}`;
+        const { data: publicUrlData } = this.supabase.storage
+          .from(this.bucketName)
+          .getPublicUrl(filePath);
 
-          const { data } = await this.supabase.storage
-            .from(this.bucketName)
-            .info(`${folder ? folder + "/" : ""}${file.name}`);
-
-          return {
-            id: file.id,
-            name: file.name,
-            bucketName: data?.bucketId,
-            lastModified: data?.lastModified,
-            url: publicUrlData?.publicUrl,
-          };
-        })
-      );
+        return {
+          id: file.id,
+          name: file.name,
+          size: file.metadata?.size ?? null,
+          type: file.metadata?.mimetype ?? null,
+          bucketName: this.bucketName,
+          lastModified: file.updated_at || file.created_at || null,
+          url: publicUrlData?.publicUrl,
+        };
+      });
 
       return {
         success: true,
